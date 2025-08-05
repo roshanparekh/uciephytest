@@ -660,7 +660,7 @@ class UciephyTestTL(params: UciephyTestParams, beatBytes: Int)(implicit
     "reg/control",
     beatBytes = beatBytes
   )
-
+  
   val topIO = BundleBridgeSource(() => new UciephyTestTLIO(params.numLanes))
 
   val uciTL = LazyModule(
@@ -693,7 +693,9 @@ class UciephyTestTL(params: UciephyTestParams, beatBytes: Int)(implicit
   class UciephyTestImpl extends Impl {
     val io = IO(new Bundle {})
     withClockAndReset(clock, reset) {
+
       val io = topIO.out(0)._1
+
       // TEST HARNESS
       val test = Module(
         new UciephyTest(
@@ -867,6 +869,8 @@ class UciephyTestTL(params: UciephyTestParams, beatBytes: Int)(implicit
       val commonTxPacketsToSend = RegInit(0.U(params.bitCounterWidth.W))
       val commonData = RegInit(VecInit(Seq.fill(16)(0.U(64.W))))
 
+
+      // NOTE
       // UCIe logphy related
       val ucieStack = RegInit(true.B)
       val maxPatternCountWidth =
@@ -1171,14 +1175,24 @@ trait CanHavePeripheryUciephyTest { this: BaseSubsystem =>
 
   private val pbus = locateTLBusWrapper(PBUS)
   private val sbus = locateTLBusWrapper(SBUS)
+  private val obus = locateTLBusWrapper(OBUS)
 
-  val uciephy = p(UciephyTestKey) match {
+  val (uciephy, top_io) = p(UciephyTestKey) match {
     case Some(params) => {
       val uciephy = params.map(x => LazyModule(new UciephyTestTL(x, pbus.beatBytes)(p)))
 
       lazy val uciephy_tlbus =
         params.map(x => locateTLBusWrapper(x.managerWhere))
 
+      // Create sinks for the BundleBridgeSource in UCiephyTestTL
+      val uciephyTopIO = uciephy.map(x => x.topIO.makeSink())
+
+      // Make the sinks IOs
+      val top_io = uciephyTopIO.map(sink => InModuleBody{
+          sink.makeIO()
+        }
+      )
+      
       for (
         (((ucie, ucie_params), tlbus), n) <- uciephy
           .zip(params)
@@ -1188,15 +1202,17 @@ trait CanHavePeripheryUciephyTest { this: BaseSubsystem =>
         ucie.clockNode := sbus.fixedClockNode
         ucie.uciTL.clockNode := sbus.fixedClockNode
         pbus.coupleTo(s"uciephytest{$n}") { ucie.node := TLBuffer() := TLFragmenter(pbus.beatBytes, pbus.blockBytes) := TLBuffer() := _ }
-        // sbus.coupleTo(s"ucie_tl_man_port{$n}") {
-        //     ucie.uciTL.managerNode := TLWidthWidget(sbus.beatBytes) := TLBuffer() := TLSourceShrinker(ucie_params.tlParams.sourceIDWidth) := TLFragmenter(sbus.beatBytes, p(CacheBlockBytes)) := TLBuffer() := _
-        // } //manager node because SBUS is making request?
+
+        obus.coupleTo(s"ucie_tl_man_port{$n}") {
+            ucie.uciTL.managerNode := TLWidthWidget(obus.beatBytes) := TLBuffer() := TLSourceShrinker(ucie_params.tlParams.sourceIDWidth) := TLFragmenter(obus.beatBytes, p(CacheBlockBytes)) := TLBuffer() := _
+        } //manager node because SBUS is making request?
+
         sbus.coupleFrom(s"ucie_tl_cl_port{$n}") { _ := TLBuffer() := TLWidthWidget(sbus.beatBytes) := TLBuffer() := ucie.uciTL.clientNode }
         sbus.coupleTo(s"ucie_tl_ctrl_port{$n}") { ucie.uciTL.regNode.node := TLWidthWidget(sbus.beatBytes) := TLFragmenter(sbus.beatBytes, sbus.blockBytes) := TLBuffer() := _ }
       }
-      Some(uciephy)
+      (Some(uciephy), top_io)
     }
-    case None => None
+    case None => (None, None)
   }
 }
 

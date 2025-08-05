@@ -18,8 +18,8 @@ import edu.berkeley.cs.ucie.digital.logphy.{LinkTrainingParams, TransmitPattern,
 import tlt._
 
 /* 
-make MODEL=TLUCIeTestHarness MODEL_PACKAGE=uciephytest CONFIG=UCIeTLTConfig CONFIG_PACKAGE=uciephytest BINARY=$RISCV/riscv64-unknown-elf/share/riscv-tests/isa/rv64ui-p-simple run-binary-debug TOP=TLUCIeTester EXTRA_SIM_FLAGS='+tltestfile=/scratch/schwarzem/kodiak-ucie/tools/tilelink-tester/src/main/resources/tilelink-tester/python/example/example_0_strided_random_10_256'
-make MODEL=TLUCIePhyTestHarness MODEL_PACKAGE=uciephytest CONFIG=UCIePhyTLTConfig CONFIG_PACKAGE=uciephytest BINARY=$RISCV/riscv64-unknown-elf/share/riscv-tests/isa/rv64ui-p-simple run-binary-debug TOP=TLUCIePhyTester EXTRA_SIM_FLAGS='+tltestfile=/scratch/schwarzem/kodiak-backup/tools/tilelink-tester/src/main/resources/tilelink-tester/python/example/example_0_strided_random_10_256'
+make MODEL=TLUCIeTestHarness MODEL_PACKAGE=uciephytest CONFIG=UCIeTLTConfig CONFIG_PACKAGE=uciephytest BINARY=$RISCV/riscv64-unknown-elf/share/riscv-tests/isa/rv64ui-p-simple run-binary-debug TOP=TLUCIeTester EXTRA_SIM_FLAGS='+tltestfile=../../tools/tilelink-tester/src/main/resources/tilelink-tester/python/example/example_0_strided_random_10_256'
+make MODEL=TLUCIePhyTestHarness MODEL_PACKAGE=uciephytest CONFIG=UCIePhyTLTConfig CONFIG_PACKAGE=uciephytest BINARY=$RISCV/riscv64-unknown-elf/share/riscv-tests/isa/rv64ui-p-simple run-binary-debug TOP=TLUCIePhyTester EXTRA_SIM_FLAGS='+tltestfile=../../tools/tilelink-tester/src/main/resources/tilelink-tester/python/example/example_0_strided_random_10_256'
 */
 
 trait HasTesterSuccessIO { this: Module =>
@@ -213,8 +213,6 @@ class AfeLoopback(val afeParams: AfeParams) extends Module {
 }
 
 
-
-
 class TLUCIePhyTester(implicit p: Parameters) extends LazyModule {
   val testerParams = p(TesterParamsKey)
   val ucieParams = p(UciephyTestKey).get(0)
@@ -317,5 +315,3 @@ class UCIePhyTLTConfig extends Config(
                                             sim = true))) ++
   new tlt.TLTConfig(maxInflight=1, beatBytes=32)
 )
-
-
