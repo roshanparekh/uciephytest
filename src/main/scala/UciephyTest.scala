@@ -1175,7 +1175,7 @@ trait CanHavePeripheryUciephyTest { this: BaseSubsystem =>
 
   private val pbus = locateTLBusWrapper(PBUS)
   private val sbus = locateTLBusWrapper(SBUS)
-  private val obus = locateTLBusWrapper(OBUS)
+  // private val obus = locateTLBusWrapper(OBUS)
 
   val (uciephy, top_io) = p(UciephyTestKey) match {
     case Some(params) => {
@@ -1203,12 +1203,13 @@ trait CanHavePeripheryUciephyTest { this: BaseSubsystem =>
         ucie.uciTL.clockNode := sbus.fixedClockNode
         pbus.coupleTo(s"uciephytest{$n}") { ucie.node := TLBuffer() := TLFragmenter(pbus.beatBytes, pbus.blockBytes) := TLBuffer() := _ }
 
-        obus.coupleTo(s"ucie_tl_man_port{$n}") {
-            ucie.uciTL.managerNode := TLWidthWidget(obus.beatBytes) := TLBuffer() := TLSourceShrinker(ucie_params.tlParams.sourceIDWidth) := TLFragmenter(obus.beatBytes, p(CacheBlockBytes)) := TLBuffer() := _
+        sbus.coupleTo(s"ucie_tl_man_port{$n}") {
+            ucie.uciTL.managerNode := TLWidthWidget(sbus.beatBytes) := TLBuffer() := TLSourceShrinker(ucie_params.tlParams.sourceIDWidth) := TLFragmenter(sbus.beatBytes, p(CacheBlockBytes)) := TLBuffer() := _
         } //manager node because SBUS is making request?
 
         sbus.coupleFrom(s"ucie_tl_cl_port{$n}") { _ := TLBuffer() := TLWidthWidget(sbus.beatBytes) := TLBuffer() := ucie.uciTL.clientNode }
         sbus.coupleTo(s"ucie_tl_ctrl_port{$n}") { ucie.uciTL.regNode.node := TLWidthWidget(sbus.beatBytes) := TLFragmenter(sbus.beatBytes, sbus.blockBytes) := TLBuffer() := _ }
+        sbus.coupleTo(s"ucie_ltsm_ctrl_port{$n}") { ucie.uciTL.ucietop.logPhy.trainingModule.ltsm_regNode := TLWidthWidget(sbus.beatBytes) := TLFragmenter(sbus.beatBytes, sbus.blockBytes) := TLBuffer() := _ }
       }
       (Some(uciephy), top_io)
     }
