@@ -37,7 +37,7 @@ import uciephytest.phy.{
 }
 import freechips.rocketchip.util.{AsyncQueueParams}
 import testchipip.soc.{OBUS}
-import testchipip.soc.{InwardAddressTranslator}
+// import testchipip.soc.{InwardAddressTranslator}
 import edu.berkeley.cs.ucie.digital.tilelink._
 import edu.berkeley.cs.ucie.digital.interfaces.{FdiParams, RdiParams, AfeParams}
 import edu.berkeley.cs.ucie.digital.protocol.{ProtocolLayerParams}
@@ -1172,12 +1172,21 @@ trait CanHavePeripheryUciephyTest { this: BaseSubsystem =>
   private val pbus = locateTLBusWrapper(PBUS)
   private val sbus = locateTLBusWrapper(SBUS)
 
-  val uciephy = p(UciephyTestKey) match {
+  val (uciephy, top_io) = p(UciephyTestKey) match {
     case Some(params) => {
       val uciephy = params.map(x => LazyModule(new UciephyTestTL(x, pbus.beatBytes)(p)))
 
       lazy val uciephy_tlbus =
         params.map(x => locateTLBusWrapper(x.managerWhere))
+
+      // Create sinks for the BundleBridgeSource in UCiephyTestTL
+      val uciephyTopIO = uciephy.map(x => x.topIO.makeSink())
+
+      // Make the sinks IOs
+      val top_io = uciephyTopIO.map(sink => InModuleBody{
+          sink.makeIO()
+        }
+      )
 
       for (
         (((ucie, ucie_params), tlbus), n) <- uciephy
@@ -1188,15 +1197,23 @@ trait CanHavePeripheryUciephyTest { this: BaseSubsystem =>
         ucie.clockNode := sbus.fixedClockNode
         ucie.uciTL.clockNode := sbus.fixedClockNode
         pbus.coupleTo(s"uciephytest{$n}") { ucie.node := TLBuffer() := TLFragmenter(pbus.beatBytes, pbus.blockBytes) := TLBuffer() := _ }
-        // sbus.coupleTo(s"ucie_tl_man_port{$n}") {
-        //     ucie.uciTL.managerNode := TLWidthWidget(sbus.beatBytes) := TLBuffer() := TLSourceShrinker(ucie_params.tlParams.sourceIDWidth) := TLFragmenter(sbus.beatBytes, p(CacheBlockBytes)) := TLBuffer() := _
-        // } //manager node because SBUS is making request?
+        
+        val manager_addr = AddressSet(ucie_params.tlParams.ADDRESS, ucie_params.tlParams.ADDR_RANGE)
+
+        val translator = ucie.uciTL {
+          LazyModule(InwardAddressTranslator(manager_addr, ucie_params.onchipAddr)(p))
+        }
+
+        sbus.coupleTo(s"ucie_tl_man_port{$n}") {
+            translator(ucie.uciTL.managerNode) := TLWidthWidget(sbus.beatBytes) := TLBuffer() := TLSourceShrinker(ucie_params.tlParams.sourceIDWidth) := TLFragmenter(sbus.beatBytes, p(CacheBlockBytes)) := TLBuffer() := _
+        } //manager node because SBUS is making request?
+
         sbus.coupleFrom(s"ucie_tl_cl_port{$n}") { _ := TLBuffer() := TLWidthWidget(sbus.beatBytes) := TLBuffer() := ucie.uciTL.clientNode }
         sbus.coupleTo(s"ucie_tl_ctrl_port{$n}") { ucie.uciTL.regNode.node := TLWidthWidget(sbus.beatBytes) := TLFragmenter(sbus.beatBytes, sbus.blockBytes) := TLBuffer() := _ }
       }
-      Some(uciephy)
+      (Some(uciephy), top_io)
     }
-    case None => None
+    case None => (None, None)
   }
 }
 
@@ -1209,3 +1226,25 @@ class WithUciephyTestSim
     extends Config((site, here, up) => { case UciephyTestKey =>
       up(UciephyTestKey, site).map(u => u.map(_.copy(sim = true)))
     })
+
+case class InwardAddressTranslator(blockRange : AddressSet, replicationBase : Option[BigInt] = None)(implicit p: Parameters) extends LazyModule {
+  val module_side = replicationBase.map { base =>
+    val baseRegion   = AddressSet(0, base-1)
+    val replicator   = LazyModule(new RegionReplicator(ReplicatedRegion(baseRegion, baseRegion.widen(base))))
+    val prefixSource = BundleBridgeSource[UInt](() => UInt(1.W))
+    replicator.prefix := prefixSource
+    InModuleBody { prefixSource.bundle := 0.U(1.W) } // prefix is unused for TL uncached, so this is ok
+    replicator.node
+  }.getOrElse { TLTempNode() }
+
+  // val bus_side = TLFilter(TLFilter.mSelectIntersect(blockRange))(p)
+  val bus_side = TLFilter(TLFilter.mSubtract(blockRange))(p)
+
+  // module_side := bus_side
+
+  def apply(node : TLNode) : TLNode = {
+    node := module_side := bus_side
+  }
+
+  lazy val module = new LazyModuleImp(this) {}
+}
